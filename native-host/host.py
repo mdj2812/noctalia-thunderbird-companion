@@ -25,7 +25,15 @@ from typing import Any
 
 HOST_NAME = "dev.noctalia.thunderbird_companion"
 MAX_NATIVE_MESSAGE_BYTES = 4 * 1024 * 1024
-ALLOWED_COMMANDS = {"open_message", "mark_read", "archive", "compose", "refresh"}
+ALLOWED_COMMANDS = {
+    "open_message",
+    "mark_read",
+    "mark_all_read",
+    "archive",
+    "compose",
+    "reply",
+    "refresh",
+}
 
 STATE_HOME = Path(
     os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
@@ -127,7 +135,7 @@ def valid_command(payload: Any) -> dict[str, Any] | None:
         "op": payload["op"],
         "seq": payload.get("seq"),
     }
-    if payload["op"] in {"open_message", "mark_read", "archive"}:
+    if payload["op"] in {"open_message", "mark_read", "archive", "reply"}:
         message_id = payload.get("id")
         if not isinstance(message_id, int) or isinstance(message_id, bool) or message_id < 0:
             return None

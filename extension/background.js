@@ -117,7 +117,7 @@ function serializeMessage(message, accountsById) {
   };
 }
 
-async function buildSnapshot() {
+async function collectMailboxState() {
   const accounts = await messenger.accounts.list();
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const unread = (await collectUnreadMessages()).filter((message) => {
@@ -125,7 +125,11 @@ async function buildSnapshot() {
     const account = accountId ? accountsById.get(accountId) : null;
     return !account || !EXCLUDED_ACCOUNT_TYPES.has(account.type);
   });
+  return { accounts, accountsById, unread };
+}
 
+async function buildSnapshot() {
+  const { accounts, accountsById, unread } = await collectMailboxState();
   unread.sort((left, right) => {
     const leftDate = left.date instanceof Date ? left.date.getTime() : new Date(left.date).getTime();
     const rightDate = right.date instanceof Date ? right.date.getTime() : new Date(right.date).getTime();
@@ -145,6 +149,18 @@ async function buildSnapshot() {
       .slice(0, SNAPSHOT_MESSAGE_LIMIT)
       .map((message) => serializeMessage(message, accountsById)),
   };
+}
+
+async function markAllRead() {
+  const { unread } = await collectMailboxState();
+  const batchSize = 25;
+  for (let offset = 0; offset < unread.length; offset += batchSize) {
+    await Promise.all(
+      unread
+        .slice(offset, offset + batchSize)
+        .map((message) => messenger.messages.update(message.id, { read: true })),
+    );
+  }
 }
 
 async function syncSnapshot() {
@@ -201,6 +217,8 @@ async function executeCommand(command) {
         throw new Error("invalid message id");
       }
       await messenger.messages.update(id, { read: true });
+    } else if (op === "mark_all_read") {
+      await markAllRead();
     } else if (op === "archive") {
       const id = validMessageId(command.id);
       if (id === null) {
@@ -209,6 +227,12 @@ async function executeCommand(command) {
       await messenger.messages.archive([id]);
     } else if (op === "compose") {
       await messenger.compose.beginNew();
+    } else if (op === "reply") {
+      const id = validMessageId(command.id);
+      if (id === null) {
+        throw new Error("invalid message id");
+      }
+      await messenger.compose.beginReply(id, "replyToSender");
     } else if (op !== "refresh") {
       throw new Error(`unsupported operation: ${String(op)}`);
     }
