@@ -5,9 +5,9 @@ Thunderbird MailExtension used by the
 It publishes unread-message metadata to Noctalia through a local native-messaging
 host and handles a small set of message actions.
 
-This repository owns the extension's release and automatic-update channel. The
-Noctalia plugin bundles matching extension source for its guided first-time
-setup and installs the native host.
+This repository owns the MailExtension, native host, releases, and automatic
+update channel. The Noctalia plugin pins a compatible release manifest and
+downloads both artifacts during its guided first-time setup.
 
 ## Data exchanged
 
@@ -35,7 +35,8 @@ python3 scripts/build_xpi.py
 ```
 
 The deterministic package is written to
-`dist/noctalia-thunderbird-companion.xpi`.
+`dist/noctalia-thunderbird-companion.xpi`. The native host is the standalone
+`native-host/host.py` script.
 
 ## Automatic updates
 
@@ -46,19 +47,21 @@ The extension uses Thunderbird's self-hosted WebExtension update mechanism:
 - versioned packages:
   [GitHub Releases](https://github.com/mdj2812/noctalia-thunderbird-companion/releases)
 
-Each update entry includes the SHA-256 digest of its release asset. The update
-channel updates only the MailExtension; the native host continues to be updated
-with the Noctalia plugin.
+Each update entry includes the SHA-256 digest of its release asset. Thunderbird
+updates only the MailExtension. Native-host updates are installed when the
+Noctalia plugin advances its pinned compatible bridge release.
 
 ## Release
 
 1. Update `version` in `extension/manifest.json`.
-2. Commit the matching extension source to this repository and the Noctalia
-   community plugin.
+2. Commit the extension and native-host changes.
 3. Create and push a matching `vX.Y.Z` tag.
+4. Update the Noctalia plugin's `bridge-release.json` with the new release
+   manifest URL and SHA-256 digest.
 
-The release workflow builds the XPI, publishes it to GitHub Releases, and
-deploys the generated `updates.json` to GitHub Pages.
+The release workflow publishes the XPI, native host, and a machine-readable
+release manifest to GitHub Releases, then deploys the generated `updates.json`
+to GitHub Pages.
 
 ## License
 

@@ -35,30 +35,46 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      - name: Build deterministic XPI
+      - name: Build release assets
         run: |
           XPI="dist/noctalia-thunderbird-companion-${GITHUB_REF_NAME}.xpi"
+          HOST="dist/noctalia-thunderbird-native-host-${GITHUB_REF_NAME}.py"
           python3 scripts/build_xpi.py --output "$XPI"
+          install -m 0755 native-host/host.py "$HOST"
           echo "XPI=$XPI" >> "$GITHUB_ENV"
+          echo "HOST=$HOST" >> "$GITHUB_ENV"
 
-      - name: Generate update manifest
+      - name: Generate release manifests
         run: |
-          HASH="$(sha256sum "$XPI" | awk '{print $1}')"
+          XPI_HASH="$(sha256sum "$XPI" | awk '{print $1}')"
+          HOST_HASH="$(sha256sum "$HOST" | awk '{print $1}')"
+          RELEASE_MANIFEST="dist/noctalia-thunderbird-companion-${GITHUB_REF_NAME}.json"
           python3 scripts/generate_updates.py \
             --version "$VERSION" \
             --tag "$GITHUB_REF_NAME" \
-            --sha256 "$HASH" \
+            --sha256 "$XPI_HASH" \
             --repository "$GITHUB_REPOSITORY" \
             --output "_site/updates.json"
+          python3 scripts/generate_release_manifest.py \
+            --version "$VERSION" \
+            --tag "$GITHUB_REF_NAME" \
+            --xpi-sha256 "$XPI_HASH" \
+            --host-sha256 "$HOST_HASH" \
+            --repository "$GITHUB_REPOSITORY" \
+            --output "$RELEASE_MANIFEST"
           cp pages/index.html _site/index.html
           touch _site/.nojekyll
+          echo "RELEASE_MANIFEST=$RELEASE_MANIFEST" >> "$GITHUB_ENV"
 
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: ${{ env.XPI }}
+          files: |
+            ${{ env.XPI }}
+            ${{ env.HOST }}
+            ${{ env.RELEASE_MANIFEST }}
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
