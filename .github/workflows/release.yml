@@ -1,0 +1,73 @@
+name: Release companion
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: companion-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Verify tag and manifest version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          MANIFEST_VERSION="$(python3 -c 'import json; print(json.load(open("extension/manifest.json"))["version"])')"
+          if [[ "$VERSION" != "$MANIFEST_VERSION" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $MANIFEST_VERSION"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Build deterministic XPI
+        run: |
+          XPI="dist/noctalia-thunderbird-companion-${GITHUB_REF_NAME}.xpi"
+          python3 scripts/build_xpi.py --output "$XPI"
+          echo "XPI=$XPI" >> "$GITHUB_ENV"
+
+      - name: Generate update manifest
+        run: |
+          HASH="$(sha256sum "$XPI" | awk '{print $1}')"
+          python3 scripts/generate_updates.py \
+            --version "$VERSION" \
+            --tag "$GITHUB_REF_NAME" \
+            --sha256 "$HASH" \
+            --repository "$GITHUB_REPOSITORY" \
+            --output "_site/updates.json"
+          cp pages/index.html _site/index.html
+          touch _site/.nojekyll
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: ${{ env.XPI }}
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload update site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - name: Deploy update site
+        id: deployment
+        uses: actions/deploy-pages@v4
