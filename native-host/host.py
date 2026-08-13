@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import struct
 import sys
 import time
@@ -34,6 +35,8 @@ SNAPSHOT_PATH = BRIDGE_DIR / "snapshot.json"
 COMMAND_DIR = BRIDGE_DIR / "commands"
 ACTION_RESULT_PATH = BRIDGE_DIR / "action-result.json"
 BRIDGE_ERROR_PATH = BRIDGE_DIR / "bridge-error.json"
+CONNECTION_PATH = BRIDGE_DIR / "connection.json"
+HEARTBEAT_INTERVAL_SECONDS = 2.0
 
 
 def ensure_bridge_dir() -> None:
@@ -56,6 +59,28 @@ def atomic_write_json(path: Path, payload: Any) -> None:
     except OSError:
         pass
     os.replace(temporary, path)
+
+
+def write_connection_status(session: str, connected_at: int) -> None:
+    atomic_write_json(
+        CONNECTION_PATH,
+        {
+            "schemaVersion": 1,
+            "session": session,
+            "pid": os.getpid(),
+            "connectedAt": connected_at,
+            "heartbeatAt": int(time.time() * 1000),
+        },
+    )
+
+
+def remove_connection_status(session: str) -> None:
+    try:
+        payload = json.loads(CONNECTION_PATH.read_text(encoding="utf-8"))
+        if isinstance(payload, dict) and payload.get("session") == session:
+            CONNECTION_PATH.unlink()
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        pass
 
 
 def read_exact(length: int) -> bytes | None:
@@ -188,20 +213,31 @@ def handle_message(message: dict[str, Any]) -> dict[str, Any]:
 
 def main() -> int:
     ensure_bridge_dir()
-    while True:
-        try:
-            message = read_native_message()
-            if message is None:
-                return 0
-            send_native_message(handle_message(message))
-        except (BrokenPipeError, EOFError):
-            return 0
-        except Exception as error:  # Keep the host alive for recoverable input errors.
-            print(f"{HOST_NAME}: {error}", file=sys.stderr)
+    session = secrets.token_hex(16)
+    connected_at = int(time.time() * 1000)
+    last_heartbeat = time.monotonic()
+    write_connection_status(session, connected_at)
+    try:
+        while True:
             try:
-                send_native_message({"type": "error", "error": str(error)})
-            except BrokenPipeError:
+                message = read_native_message()
+                if message is None:
+                    return 0
+                now = time.monotonic()
+                if now - last_heartbeat >= HEARTBEAT_INTERVAL_SECONDS:
+                    write_connection_status(session, connected_at)
+                    last_heartbeat = now
+                send_native_message(handle_message(message))
+            except (BrokenPipeError, EOFError):
                 return 0
+            except Exception as error:  # Keep the host alive for recoverable input errors.
+                print(f"{HOST_NAME}: {error}", file=sys.stderr)
+                try:
+                    send_native_message({"type": "error", "error": str(error)})
+                except BrokenPipeError:
+                    return 0
+    finally:
+        remove_connection_status(session)
 
 
 if __name__ == "__main__":
